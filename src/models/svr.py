@@ -25,8 +25,8 @@ def svr(
   pipe = Pipeline([("preprocess", process_scaler), ("model", SVR())])
 
   param_grid = {
-    "model__C": [1, 10],
-    "model__gamma": [0.01, 0.1],
+    "model__C": [1, 5, 10, 15, 20],
+    "model__gamma": [0.001, 0.01, 0.1, 1],
   }
 
   grid = GridSearchCV(

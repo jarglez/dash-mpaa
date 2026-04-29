@@ -1,11 +1,13 @@
 import numpy as np
-from pandas import DataFrame, concat
+from pandas import DataFrame, concat, infer_freq
 from sklearn.metrics import mean_absolute_error, mean_squared_error
+from sklearn.pipeline import Pipeline
 from src.models.gradient_boosting_regressor import gbr
 from src.models.svr import svr
 from src.models.xgb import xgb
 from src.models.ridge_regression import ridge_regression
 import plotly.express as px
+from pandas.tseries.frequencies import to_offset
 
 
 def _create_windows(
@@ -54,7 +56,7 @@ def _create_lags(df: DataFrame, target: str, lags=[1, 3, 6, 9, 12, 15, 18, 21, 2
   data = df.copy()
   for lag in lags:
     column = f"lag_{lag}"
-    data[column] = data[target].shift(lag)
+    data[column] = data[target].shift(lag).astype(float)
   return data
 
 
@@ -109,10 +111,15 @@ def split_data(df: DataFrame, target: str, split_th: float = 0.8):
 
 
 def process_model(
-  df: DataFrame, index: str, target: str, model_name: str, features: list[str]
+  df: DataFrame,
+  index: str,
+  target: str,
+  model_name: str,
+  features: list[str],
+  cols_to_exclude: list[str],
 ):
 
-  df_internal, cols_to_exclude = create_features(features, df, index, target)
+  df_internal = df.copy()
 
   X_pre_train, X_pre_test, y_train, y_test = split_data(df_internal, target)
 
@@ -123,9 +130,18 @@ def process_model(
 
   match model_name:
     case "ridge" | "svr":
-      y_pred, best_pipeline = model(X_train, y_train, X_test, cols_to_exclude)
+      y_pred, best_pipeline = model(
+        X_train.drop(columns=["serie"], errors="ignore"),
+        y_train,
+        X_test.drop(columns=["serie"], errors="ignore"),
+        cols_to_exclude,
+      )
     case "xgb" | "gbr":
-      y_pred, best_pipeline = model(X_train, y_train, X_test)
+      y_pred, best_pipeline = model(
+        X_train.drop(columns=["serie"], errors="ignore"),
+        y_train,
+        X_test.drop(columns=["serie"], errors="ignore"),
+      )
     case _:
       raise ValueError(f"Modelo no soportado: {model_name}")
 
@@ -158,7 +174,14 @@ def process_model(
 features = ["month", "year", "trend", "cycles", "lags", "windows"]
 
 
-def create_features(functions: list[str], df: DataFrame, index: str, target: str):
+def create_features(
+  functions: list[str],
+  df: DataFrame,
+  index: str,
+  target: str,
+  makeDrop: bool = True,
+  other_exclude: list[str] = ["serie"],
+):
   cols_to_exclude = []
   new_df = df.copy()
   for fun in functions:
@@ -180,5 +203,44 @@ def create_features(functions: list[str], df: DataFrame, index: str, target: str
         cols_to_exclude.extend(_exclude)
       case _:
         raise ValueError("Feature not supported")
-  new_df.dropna(inplace=True)
-  return new_df, cols_to_exclude
+  if makeDrop:
+    new_df.dropna(inplace=True)
+  feature_cols = [
+    col for col in new_df.columns if col not in [index, target, *other_exclude]
+  ]
+  return new_df, cols_to_exclude, feature_cols
+
+
+def forecast(
+  df: DataFrame,
+  model: Pipeline,
+  features: list[str],
+  periods: int,
+  index: str,
+  target: str,
+  feature_cols: list[str],
+  model_name: str,
+):
+
+  df_internal = df.copy()
+  df_internal["serie"] = "history"
+  df_internal.sort_values(index, inplace=True)
+
+  infered_freq = infer_freq(df_internal[index])
+
+  for _ in range(periods + 1):
+    last_date = df_internal[index].max()
+    new_date = last_date + to_offset(infered_freq)
+    new_row = {index: new_date, target: None, "serie": "forecast"}
+    df_internal = concat([df_internal, DataFrame([new_row])], axis=0, ignore_index=True)
+    df_internal, _, feature_cols = create_features(
+      features, df_internal, index, target, False
+    )
+
+    X_next = df_internal.iloc[[-1]][feature_cols]
+    y_pred = model.predict(X_next)[0]
+
+    # Nueva predicción
+    df_internal.loc[df_internal.index[-1], target] = y_pred
+
+  return df_internal, _gen_graph(df_internal, index, target, model_name)

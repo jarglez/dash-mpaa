@@ -137,6 +137,18 @@ main_column = dbc.Col(
         ),
       ]
     ),
+    dbc.Card(
+      [
+        dbc.CardHeader("Pronóstico a futuro"),
+        dbc.CardBody(
+          dcc.Graph(
+            id="forecast-graph",
+            figure={},
+          )
+        ),
+      ],
+      className="mb-3",
+    ),
   ],
   md=9,
 )

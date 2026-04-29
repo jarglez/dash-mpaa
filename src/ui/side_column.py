@@ -89,6 +89,21 @@ side_column = dbc.Col(
               value=[],
             ),
             html.Br(),
+            dbc.Label(
+              "Selecciona cuantos periodos quieres pronósticar hacia el futuro (1-1500)"
+            ),
+            dbc.Input(
+              id="horizon-forecast-input",
+              type="number",
+              placeholder="Ingrese un número de periodos",
+              value=1,
+              min=1,
+              max=1500,
+              step=1,
+              debounce=True,
+              className="form-control",
+            ),
+            html.Br(),
             dbc.Button(
               "Procesar", id="btn-procesar", color="success", className="w-100"
             ),

@@ -5,6 +5,7 @@ import dash_bootstrap_components as dbc
 
 @callback(
   Output("real-vs-predict-graph", "figure"),
+  Output("forecast-graph", "figure"),
   Output("metric-rmse", "children"),
   Output("metric-mse", "children"),
   Output("metric-mae", "children"),
@@ -19,6 +20,7 @@ def load_all(storage_data, model_value):
   if model_value is None:
     return (
       {},
+      {},
       "-",
       "-",
       "-",
@@ -28,6 +30,7 @@ def load_all(storage_data, model_value):
 
   return (
     storage_data[model_value]["graph"],
+    storage_data[model_value]["fore_graph"],
     f"{storage_data[model_value]['metrics']['rmse']:.4f}",
     f"{storage_data[model_value]['metrics']['mse']:.4f}",
     f"{storage_data[model_value]['metrics']['mae']:.4f}",
@@ -166,6 +169,7 @@ def mostrar_nombre(filename, contents, features_children, model_children):
   State("features-checklist", "value"),
   State("model-selector-checklist", "value"),
   State("model-selector", "options"),
+  State("horizon-forecast-input", "value"),
   prevent_initial_call=True,
 )
 def process_btn(
@@ -176,6 +180,7 @@ def process_btn(
   features: list[str],
   models: list[str],
   selector_options: list[dict],
+  horizon: int,
 ):
 
   new_options = []
@@ -186,15 +191,16 @@ def process_btn(
   if features is None:
     features = []
 
-  if "prophet" not in models and len(features) < 1:
-    raise ValueError(
-      "Solo prophet no puede tener caracteristicas, el resto requiere al menos 1"
-    )
+  if horizon < 1 or horizon > 1500:
+    raise ValueError("El horizonte pronóstico tiene que estar enre 1-1,500")
+
+  if len(features) < 1:
+    raise ValueError("Tienes que sseleccionar al menos una característica")
 
   if index is None or index == "" or target is None or target == "" or target == index:
     raise ValueError("Ni target ni índice pueden estar vacíos o ser iguales.")
 
-  columns, data_json, results = process(data, index, target, features, models)
+  columns, data_json, results = process(data, index, target, features, models, horizon)
 
   for option in selector_options:
     if option["value"] in models:
